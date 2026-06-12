@@ -1,0 +1,17 @@
+# Secretos - NUNCA a git
+.env
+.env.local
+.env.production
+
+# Expo
+node_modules/
+.expo/
+dist/
+web-build/
+*.orig.*
+*.jks
+*.p8
+*.p12
+*.key
+*.mobileprovision
+*.orig.*

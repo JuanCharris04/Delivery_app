@@ -1,0 +1,1185 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+<title>Motocarro · Centro de Control</title>
+
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+<link rel="preconnect" href="https://fonts.googleapis.com" />
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+<link href="https://fonts.googleapis.com/css2?family=Syne:wght@600;700;800&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet" />
+
+<style>
+/* ═══════════════════════════════════════════════════════════════
+   TOKENS & RESET
+═══════════════════════════════════════════════════════════════ */
+:root {
+  --bg-base:        #080c12;
+  --bg-panel:       #0d1117;
+  --bg-card:        #111820;
+  --bg-card-hover:  #16202c;
+  --border:         #1e2d3d;
+  --border-bright:  #2a3f55;
+
+  --text-primary:   #e2eaf4;
+  --text-secondary: #7a94b0;
+  --text-dim:       #3d5268;
+
+  --accent-cyan:    #00d4ff;
+
+  --c-idle:         #3d5268;
+  --c-inicio:       #f59e0b;
+  --c-base:         #22d3ee;
+  --c-viaje:        #a78bfa;
+  --c-descargando:  #f97316;
+  --c-retornando:   #3b82f6;
+  --c-fin:          #ef4444;
+
+  --font-display:   'Syne', sans-serif;
+  --font-mono:      'JetBrains Mono', monospace;
+
+  --radius-sm:  4px;
+  --radius-md:  8px;
+  --radius-lg:  12px;
+
+  /* Altura del panel inferior en móvil */
+  --panel-peek:       72px;   /* cuánto asoma el panel cuando está cerrado */
+  --panel-open-vh:    55vh;   /* altura cuando está abierto */
+  --topbar-h:         48px;
+}
+
+*, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+html { height: 100%; }
+
+body {
+  height: 100%;
+  background: var(--bg-base);
+  color: var(--text-primary);
+  font-family: var(--font-mono);
+  font-size: 13px;
+  overflow: hidden;
+  /* Soporte para el notch de iOS */
+  padding-top: env(safe-area-inset-top);
+  padding-bottom: env(safe-area-inset-bottom);
+}
+
+/* ═══════════════════════════════════════════════════════════════
+   LAYOUT DESKTOP  (≥ 769 px)
+   Grid: sidebar | mapa
+═══════════════════════════════════════════════════════════════ */
+.shell {
+  display: grid;
+  grid-template-rows: var(--topbar-h) 1fr;
+  grid-template-columns: 320px 1fr;
+  height: 100vh;
+  height: 100dvh;   /* dynamic viewport height — mejor en móvil */
+}
+
+/* ── Topbar ── */
+.topbar {
+  grid-column: 1 / -1;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0 20px;
+  background: var(--bg-panel);
+  border-bottom: 1px solid var(--border);
+  z-index: 300;
+  gap: 12px;
+}
+
+.topbar-left  { display: flex; align-items: center; gap: 10px; min-width: 0; }
+.topbar-right { display: flex; align-items: center; gap: 16px; flex-shrink: 0; }
+
+.logo {
+  font-family: var(--font-display);
+  font-size: 16px;
+  font-weight: 800;
+  color: var(--text-primary);
+  letter-spacing: -0.3px;
+  white-space: nowrap;
+}
+.logo span { color: var(--accent-cyan); }
+
+.topbar-tag {
+  font-size: 10px;
+  color: var(--text-dim);
+  text-transform: uppercase;
+  letter-spacing: 1.4px;
+  border: 1px solid var(--border);
+  padding: 2px 7px;
+  border-radius: 3px;
+  white-space: nowrap;
+}
+
+.sync-status {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 11px;
+  color: var(--text-secondary);
+  white-space: nowrap;
+}
+
+.sync-dot {
+  width: 6px; height: 6px;
+  border-radius: 50%;
+  background: var(--c-fin);
+  flex-shrink: 0;
+  transition: background .3s;
+}
+.sync-dot.active {
+  background: #22c55e;
+  animation: pulse-dot 2s infinite;
+}
+@keyframes pulse-dot {
+  0%,100% { box-shadow: 0 0 0 0 #22c55e44; }
+  50%      { box-shadow: 0 0 0 5px #22c55e00; }
+}
+
+.clock {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--text-primary);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+/* ── Sidebar desktop ── */
+.sidebar {
+  background: var(--bg-panel);
+  border-right: 1px solid var(--border);
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  z-index: 200;
+}
+
+.sidebar-section {
+  padding: 12px 16px 10px;
+  border-bottom: 1px solid var(--border);
+}
+
+.sidebar-label {
+  font-size: 10px;
+  text-transform: uppercase;
+  letter-spacing: 1.8px;
+  color: var(--text-dim);
+}
+
+/* ── Contadores ── */
+.counters {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+  padding: 12px 14px;
+  border-bottom: 1px solid var(--border);
+}
+
+.counter-card {
+  background: var(--bg-card);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  padding: 10px 12px;
+}
+
+.counter-value {
+  font-family: var(--font-display);
+  font-size: 24px;
+  font-weight: 800;
+  color: var(--text-primary);
+  line-height: 1;
+}
+.counter-value.accent { color: var(--accent-cyan); }
+
+.counter-label {
+  font-size: 10px;
+  color: var(--text-dim);
+  text-transform: uppercase;
+  letter-spacing: 1px;
+  margin-top: 4px;
+}
+
+/* ── Lista de conductores ── */
+.drivers-list {
+  flex: 1;
+  overflow-y: auto;
+  padding: 8px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  -webkit-overflow-scrolling: touch;
+}
+.drivers-list::-webkit-scrollbar { width: 3px; }
+.drivers-list::-webkit-scrollbar-thumb { background: var(--border); border-radius: 3px; }
+
+/* ── Driver card ── */
+.driver-card {
+  background: var(--bg-card);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  padding: 12px 14px;
+  cursor: pointer;
+  transition: background .15s, border-color .15s;
+  position: relative;
+  overflow: hidden;
+  /* Área mínima táctil */
+  min-height: 56px;
+}
+
+.driver-card::before {
+  content: '';
+  position: absolute;
+  left: 0; top: 0; bottom: 0;
+  width: 3px;
+  border-radius: 3px 0 0 3px;
+  background: var(--status-color, var(--c-idle));
+}
+
+.driver-card:hover,
+.driver-card:active    { background: var(--bg-card-hover); border-color: var(--border-bright); }
+.driver-card.selected  { border-color: var(--status-color, var(--border-bright)); background: var(--bg-card-hover); }
+
+.driver-card-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 6px;
+  gap: 8px;
+}
+
+.driver-name {
+  font-family: var(--font-display);
+  font-size: 14px;
+  font-weight: 700;
+  color: var(--text-primary);
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.driver-plate {
+  font-size: 11px;
+  color: var(--text-dim);
+  background: var(--bg-base);
+  border: 1px solid var(--border);
+  padding: 2px 7px;
+  border-radius: 3px;
+  letter-spacing: .5px;
+  flex-shrink: 0;
+}
+
+.driver-status-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.driver-status-badge {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--status-color, var(--c-idle));
+  display: flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.driver-status-dot {
+  width: 6px; height: 6px;
+  border-radius: 50%;
+  background: var(--status-color, var(--c-idle));
+  flex-shrink: 0;
+}
+
+.driver-time {
+  font-size: 11px;
+  color: var(--text-dim);
+  font-variant-numeric: tabular-nums;
+  flex-shrink: 0;
+}
+
+.driver-coords {
+  font-size: 10px;
+  color: var(--text-dim);
+  margin-top: 5px;
+  font-variant-numeric: tabular-nums;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* ── Estado vacío ── */
+.empty-state {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  flex: 1;
+  gap: 8px;
+  color: var(--text-dim);
+  padding: 24px;
+  text-align: center;
+  min-height: 100px;
+}
+.empty-icon { font-size: 32px; opacity: .4; }
+
+/* ── Refresh btn ── */
+.refresh-btn {
+  margin: 10px 14px 14px;
+  padding: 11px;
+  background: var(--bg-card);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  color: var(--text-secondary);
+  font-family: var(--font-mono);
+  font-size: 12px;
+  cursor: pointer;
+  text-align: center;
+  transition: background .15s, border-color .15s, color .15s;
+  letter-spacing: .5px;
+  text-transform: uppercase;
+  /* Táctil */
+  -webkit-tap-highlight-color: transparent;
+}
+.refresh-btn:hover,
+.refresh-btn:active {
+  background: var(--bg-card-hover);
+  border-color: var(--accent-cyan);
+  color: var(--accent-cyan);
+}
+
+/* ── Handle del panel móvil (solo visible en móvil) ── */
+.panel-handle {
+  display: none;    /* oculto en desktop */
+}
+
+/* ═══════════════════════════════════════════════════════════════
+   MAPA
+═══════════════════════════════════════════════════════════════ */
+.map-container {
+  position: relative;
+  background: var(--bg-base);
+  overflow: hidden;
+}
+
+#map {
+  width: 100%;
+  height: 100%;
+  filter: brightness(.85) saturate(.7) hue-rotate(185deg) invert(1)
+          brightness(.55) contrast(1.1) hue-rotate(185deg) saturate(1.2);
+}
+
+/* Leaflet overrides */
+.leaflet-control-zoom a {
+  background: var(--bg-card) !important;
+  color: var(--text-secondary) !important;
+  border-color: var(--border) !important;
+  font-family: var(--font-mono) !important;
+  width: 36px !important;
+  height: 36px !important;
+  line-height: 36px !important;
+  font-size: 16px !important;
+}
+.leaflet-control-zoom a:hover { background: var(--bg-card-hover) !important; color: var(--accent-cyan) !important; }
+.leaflet-control-attribution {
+  background: var(--bg-panel) !important;
+  color: var(--text-dim) !important;
+  font-family: var(--font-mono) !important;
+  font-size: 9px !important;
+}
+.leaflet-control-attribution a { color: var(--text-dim) !important; }
+
+/* Popup */
+.leaflet-popup-content-wrapper {
+  background: var(--bg-card) !important;
+  border: 1px solid var(--border-bright) !important;
+  border-radius: var(--radius-md) !important;
+  box-shadow: 0 8px 32px #00000088 !important;
+  padding: 0 !important;
+}
+.leaflet-popup-content { margin: 0 !important; width: auto !important; min-width: 200px; }
+.leaflet-popup-tip-container { display: none; }
+.leaflet-popup-close-button {
+  color: var(--text-dim) !important;
+  font-size: 18px !important;
+  right: 8px !important;
+  top: 8px !important;
+  width: 28px !important;
+  height: 28px !important;
+  line-height: 28px !important;
+}
+
+/* Overlays sobre el mapa */
+.map-overlay {
+  position: absolute;
+  bottom: 16px;
+  left: 16px;
+  background: var(--bg-panel);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  padding: 7px 11px;
+  font-size: 11px;
+  color: var(--text-secondary);
+  pointer-events: none;
+  z-index: 500;
+  font-variant-numeric: tabular-nums;
+}
+
+.last-update {
+  position: absolute;
+  top: 12px;
+  right: 12px;
+  background: var(--bg-panel);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  padding: 6px 11px;
+  font-size: 10px;
+  color: var(--text-dim);
+  z-index: 500;
+  font-variant-numeric: tabular-nums;
+  text-transform: uppercase;
+  letter-spacing: .8px;
+}
+
+/* Marcador */
+.moto-marker { display: flex; flex-direction: column; align-items: center; cursor: pointer; }
+.moto-pin {
+  width: 36px; height: 36px;
+  border-radius: 50% 50% 50% 0;
+  transform: rotate(-45deg);
+  border: 2px solid #000a;
+  display: flex; align-items: center; justify-content: center;
+  box-shadow: 0 4px 16px #0008, 0 0 0 3px var(--pin-color, #22d3ee)44;
+}
+.moto-pin-inner { transform: rotate(45deg); font-size: 15px; line-height: 1; }
+.moto-label {
+  margin-top: 2px;
+  background: var(--bg-panel);
+  border: 1px solid var(--border-bright);
+  border-radius: 3px;
+  padding: 1px 5px;
+  font-family: var(--font-mono);
+  font-size: 9px;
+  font-weight: 600;
+  color: var(--text-secondary);
+  white-space: nowrap;
+  box-shadow: 0 2px 8px #0006;
+}
+
+/* Popup content */
+.popup-inner { padding: 14px 16px; }
+.popup-name  { font-family: var(--font-display); font-size: 15px; font-weight: 800; color: var(--text-primary); margin-bottom: 2px; }
+.popup-plate { font-size: 10px; color: var(--text-dim); margin-bottom: 10px; text-transform: uppercase; letter-spacing: .5px; }
+.popup-status { display: flex; align-items: center; gap: 6px; font-size: 12px; font-weight: 600; margin-bottom: 8px; }
+.popup-dot    { width: 8px; height: 8px; border-radius: 50%; }
+.popup-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 6px;
+  margin-top: 8px;
+  padding-top: 8px;
+  border-top: 1px solid var(--border);
+}
+.popup-stat-label { font-size: 9px; color: var(--text-dim); text-transform: uppercase; letter-spacing: .8px; }
+.popup-stat-value { font-size: 13px; font-weight: 600; color: var(--text-primary); margin-top: 1px; font-variant-numeric: tabular-nums; }
+
+/* Loading bar */
+.loading-bar {
+  height: 2px;
+  background: linear-gradient(90deg, transparent, var(--accent-cyan), transparent);
+  background-size: 200% 100%;
+  animation: shimmer 1.2s infinite;
+  position: absolute;
+  top: 0; left: 0; right: 0;
+  z-index: 600;
+  opacity: 0;
+  transition: opacity .2s;
+}
+.loading-bar.active { opacity: 1; }
+@keyframes shimmer { 0% { background-position: -200% 0; } 100% { background-position: 200% 0; } }
+@keyframes slide-in { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: translateY(0); } }
+.driver-card { animation: slide-in .18s ease both; }
+
+/* Toast */
+.toast {
+  position: fixed;
+  bottom: 24px;
+  right: 16px;
+  background: var(--bg-card);
+  border: 1px solid var(--border-bright);
+  border-radius: var(--radius-md);
+  padding: 10px 16px;
+  font-size: 12px;
+  color: var(--text-primary);
+  z-index: 9999;
+  transform: translateY(80px);
+  opacity: 0;
+  transition: transform .3s cubic-bezier(.34,1.56,.64,1), opacity .3s;
+  max-width: min(280px, calc(100vw - 32px));
+  box-shadow: 0 8px 32px #000a;
+}
+.toast.show { transform: translateY(0); opacity: 1; }
+.toast-dot  { display: inline-block; width: 7px; height: 7px; border-radius: 50%; margin-right: 6px; vertical-align: middle; }
+
+
+/* ═══════════════════════════════════════════════════════════════
+   RESPONSIVE — MÓVIL  (≤ 768 px)
+
+   Layout cambia a una sola columna:
+     [  topbar  ]          ← fijo en top
+     [   mapa   ]          ← ocupa todo el viewport
+     [ panel ↕  ]          ← barra inferior deslizante
+
+   El panel tiene dos estados controlados por JS:
+     .sidebar              → cerrado, asoma --panel-peek
+     .sidebar.panel-open   → abierto, sube --panel-open-vh
+═══════════════════════════════════════════════════════════════ */
+@media (max-width: 768px) {
+
+  /* ── Rehacer el grid en 1 columna ── */
+  .shell {
+    grid-template-columns: 1fr;
+    grid-template-rows: var(--topbar-h) 1fr;
+    position: relative;
+  }
+
+  /* ── Topbar más compacta ── */
+  .topbar { padding: 0 14px; gap: 8px; }
+  .topbar-tag { display: none; }          /* Quitar en pantalla chica */
+  .logo { font-size: 15px; }
+  .sync-status { font-size: 10px; gap: 5px; }
+  .clock { font-size: 12px; }
+
+  /* ── Mapa: columna 1, fila 2, ocupa toda la celda ── */
+  .map-container {
+    grid-column: 1;
+    grid-row: 2;
+    /* Deja espacio para que el panel no tape el mapa entero */
+    padding-bottom: var(--panel-peek);
+  }
+
+  /* ── Controles del mapa: alejados del panel ── */
+  .leaflet-control-zoom {
+    margin-bottom: calc(var(--panel-peek) + 12px) !important;
+  }
+  .map-overlay {
+    bottom: calc(var(--panel-peek) + 10px);
+    left: 10px;
+    font-size: 10px;
+    padding: 5px 9px;
+  }
+  .last-update {
+    top: 8px;
+    right: 8px;
+    font-size: 9px;
+    padding: 5px 9px;
+  }
+
+  /* ── Panel lateral → barra inferior ── */
+  .sidebar {
+    /* Saca el sidebar del flujo normal del grid */
+    position: fixed;
+    bottom: 0;
+    left: 0;
+    right: 0;
+    /* Cuando está CERRADO: asoma solo --panel-peek */
+    height: calc(var(--panel-open-vh) + 24px);
+    transform: translateY(calc(var(--panel-open-vh) + 24px - var(--panel-peek)));
+    transition: transform .35s cubic-bezier(.4, 0, .2, 1);
+    border-right: none;
+    border-top: 1px solid var(--border-bright);
+    border-radius: var(--radius-lg) var(--radius-lg) 0 0;
+    z-index: 400;
+    box-shadow: 0 -8px 40px #00000066;
+    /* Compensar notch inferior iOS */
+    padding-bottom: env(safe-area-inset-bottom);
+  }
+
+  /* Cuando el panel está abierto */
+  .sidebar.panel-open {
+    transform: translateY(0);
+  }
+
+  /* ── Handle visible arriba del panel ── */
+  .panel-handle {
+    display: flex;
+    justify-content: center;
+    align-items: center;
+    flex-direction: column;
+    gap: 3px;
+    padding: 10px 0 4px;
+    cursor: pointer;
+    -webkit-tap-highlight-color: transparent;
+    flex-shrink: 0;
+  }
+
+  .panel-handle-bar {
+    width: 36px;
+    height: 4px;
+    background: var(--border-bright);
+    border-radius: 2px;
+    transition: background .2s;
+  }
+  .panel-handle:active .panel-handle-bar { background: var(--accent-cyan); }
+
+  .panel-handle-label {
+    font-size: 10px;
+    color: var(--text-dim);
+    text-transform: uppercase;
+    letter-spacing: 1.2px;
+    margin-top: 2px;
+    transition: color .2s;
+  }
+  .sidebar.panel-open .panel-handle-label { color: var(--accent-cyan); }
+
+  /* ── Contadores: 4 en fila ── */
+  .counters {
+    grid-template-columns: repeat(4, 1fr);
+    gap: 6px;
+    padding: 10px 12px;
+  }
+
+  .counter-card { padding: 8px 6px; }
+
+  .counter-value {
+    font-size: 20px;
+    text-align: center;
+  }
+
+  .counter-label {
+    font-size: 9px;
+    text-align: center;
+    letter-spacing: .6px;
+  }
+
+  /* ── Etiqueta "Conductores activos" ── */
+  .sidebar-section { padding: 8px 14px 6px; }
+  .sidebar-label { font-size: 9px; letter-spacing: 1.4px; }
+
+  /* ── Lista: scroll horizontal en móvil ─────────────────────────
+     Si hay pocos conductores, las cards se ven completas.
+     Si hay muchos, el usuario hace scroll vertical.
+  ── */
+  .drivers-list {
+    flex-direction: row;
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    overflow-y: hidden;
+    padding: 6px 10px 4px;
+    gap: 8px;
+    /* Scroll suave en iOS */
+    scroll-snap-type: x mandatory;
+    -webkit-overflow-scrolling: touch;
+  }
+  .drivers-list::-webkit-scrollbar { height: 3px; }
+
+  /* Cada card ocupa un "slide" */
+  .driver-card {
+    min-width: 230px;
+    flex-shrink: 0;
+    scroll-snap-align: start;
+    /* Animación lateral en móvil */
+    animation: slide-in-x .18s ease both;
+  }
+  @keyframes slide-in-x {
+    from { opacity: 0; transform: translateX(10px); }
+    to   { opacity: 1; transform: translateX(0); }
+  }
+
+  /* hover no tiene sentido en táctil */
+  .driver-card:hover { transform: none; }
+
+  /* Tamaños de texto en cards más grandes para dedos */
+  .driver-name { font-size: 14px; }
+  .driver-plate { font-size: 11px; padding: 3px 8px; }
+  .driver-status-badge { font-size: 12px; }
+  .driver-coords { font-size: 10px; }
+  .driver-time { font-size: 11px; }
+
+  /* ── Empty state dentro del scroll horizontal ── */
+  .empty-state {
+    min-width: 200px;
+    justify-content: flex-start;
+    padding-top: 8px;
+  }
+
+  /* ── Refresh btn ── */
+  .refresh-btn {
+    margin: 8px 12px 10px;
+    padding: 13px;
+    font-size: 13px;
+  }
+
+  /* ── Toast: centrado en móvil ── */
+  .toast {
+    left: 16px;
+    right: 16px;
+    bottom: calc(var(--panel-peek) + 12px);
+    max-width: 100%;
+    text-align: center;
+  }
+
+  /* ── Popup más grande en táctil ── */
+  .popup-inner { padding: 16px; }
+  .popup-name  { font-size: 16px; }
+  .popup-stat-value { font-size: 14px; }
+  .leaflet-popup-content { min-width: 230px; }
+}
+
+/* ── Pantallas muy pequeñas (< 375 px) ── */
+@media (max-width: 374px) {
+  :root { --panel-peek: 64px; }
+  .counters { grid-template-columns: repeat(2, 1fr); }
+  .logo { font-size: 14px; }
+  .driver-card { min-width: 200px; }
+}
+</style>
+</head>
+<body>
+
+<div class="shell">
+
+  <!-- ── Topbar ── -->
+  <header class="topbar">
+    <div class="topbar-left">
+      <span class="logo">🏍 MOTO<span>CARRO</span></span>
+      <span class="topbar-tag">Centro de Control</span>
+    </div>
+    <div class="topbar-right">
+      <div class="sync-status">
+        <div class="sync-dot" id="syncDot"></div>
+        <span id="syncLabel">Conectando...</span>
+      </div>
+      <div class="clock" id="clock">--:--:--</div>
+    </div>
+  </header>
+
+  <!-- ── Mapa ── -->
+  <main class="map-container">
+    <div class="loading-bar" id="loadingBar"></div>
+    <div id="map"></div>
+    <div class="map-overlay" id="mapOverlay">🌐 Centro de operaciones</div>
+    <div class="last-update" id="lastUpdate">Sin datos</div>
+  </main>
+
+  <!-- ── Panel lateral / barra inferior ── -->
+  <aside class="sidebar" id="sidebar">
+
+    <!-- Handle solo visible en móvil; toca para abrir/cerrar -->
+    <div class="panel-handle" id="panelHandle" onclick="togglePanel()" role="button" aria-label="Abrir panel de conductores">
+      <div class="panel-handle-bar"></div>
+      <span class="panel-handle-label" id="panelHandleLabel">Conductores</span>
+    </div>
+
+    <!-- Contadores globales -->
+    <div class="counters">
+      <div class="counter-card">
+        <div class="counter-value accent" id="cntActive">—</div>
+        <div class="counter-label">Activos</div>
+      </div>
+      <div class="counter-card">
+        <div class="counter-value" id="cntTrips">—</div>
+        <div class="counter-label">En viaje</div>
+      </div>
+      <div class="counter-card">
+        <div class="counter-value" id="cntBase">—</div>
+        <div class="counter-label">En base</div>
+      </div>
+      <div class="counter-card">
+        <div class="counter-value" id="cntKm">—</div>
+        <div class="counter-label">Km hoy</div>
+      </div>
+    </div>
+
+    <!-- Etiqueta -->
+    <div class="sidebar-section">
+      <div class="sidebar-label">Conductores activos</div>
+    </div>
+
+    <!-- Lista de conductores -->
+    <div class="drivers-list" id="driversList">
+      <div class="empty-state">
+        <div class="empty-icon">📡</div>
+        <span>Conectando con Supabase...</span>
+      </div>
+    </div>
+
+    <!-- Refresh -->
+    <button class="refresh-btn" onclick="fetchAndRender()">↻ &nbsp;Actualizar ahora</button>
+
+  </aside>
+
+</div>
+
+<!-- Toast -->
+<div class="toast" id="toast"></div>
+
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.js"></script>
+
+<script>
+'use strict';
+
+// ══════════════════════════════════════════════════
+// ① CONFIGURACIÓN — pega aquí tus credenciales
+// ══════════════════════════════════════════════════
+const SUPABASE_URL     = 'https://xceklnmwasfkmuwbafmt.supabase.co';  // ← reemplazar
+const SUPABASE_KEY     = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InhjZWtsbm13YXNma211d2JhZm10Iiwicm9sZSI6ImFub24iLCJpYXQiOjE3ODA1MjY1NTEsImV4cCI6MjA5NjEwMjU1MX0.c1CyU4xHzNovb5yDWvVCmptcs5ihqv79tNFBZRQ4wf8';                 // ← reemplazar
+const MAP_CENTER       = [3.4516, -76.5320];                 // Cali, Colombia
+const MAP_ZOOM         = 13;
+const POLL_INTERVAL_MS = 10_000;
+
+// ══════════════════════════════════════════════════
+// ② METADATOS DE ESTADOS
+// ══════════════════════════════════════════════════
+const STATUS_META = {
+  inicio_jornada: { label: 'En Camino a Base', color: '#f59e0b', emoji: '🟡' },
+  llegada_base:   { label: 'En Base',          color: '#22d3ee', emoji: '🔵' },
+  inicio_viaje:   { label: 'En Viaje',         color: '#a78bfa', emoji: '🟣' },
+  descargando:    { label: 'Descargando',      color: '#f97316', emoji: '🟠' },
+  retornando:     { label: 'Retornando',       color: '#3b82f6', emoji: '🔵' },
+  fin_jornada:    { label: 'Fuera de Línea',   color: '#ef4444', emoji: '🔴' },
+};
+const DEFAULT_META = { label: 'Desconocido', color: '#3d5268', emoji: '⚫' };
+
+// ══════════════════════════════════════════════════
+// ③ INIT SUPABASE + MAPA
+// ══════════════════════════════════════════════════
+const sb = supabase.createClient(SUPABASE_URL, SUPABASE_KEY);
+
+const map = L.map('map', { center: MAP_CENTER, zoom: MAP_ZOOM, zoomControl: true });
+L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+  maxZoom: 19,
+  attribution: '© <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>',
+}).addTo(map);
+
+map.on('mousemove', e => {
+  document.getElementById('mapOverlay').textContent =
+    `${e.latlng.lat.toFixed(5)},  ${e.latlng.lng.toFixed(5)}`;
+});
+map.on('mouseout', () => {
+  document.getElementById('mapOverlay').textContent = '🌐 Centro de operaciones';
+});
+
+// Invalidar tamaño del mapa al redimensionar (crítico en móvil)
+window.addEventListener('resize', () => map.invalidateSize());
+
+// ══════════════════════════════════════════════════
+// ④ ESTADO GLOBAL
+// ══════════════════════════════════════════════════
+const state = {
+  drivers:        {},
+  markers:        {},
+  selectedDriver: null,
+  panelOpen:      false,
+};
+
+// ══════════════════════════════════════════════════
+// ⑤ TOGGLE DEL PANEL MÓVIL
+// ══════════════════════════════════════════════════
+function togglePanel() {
+  const isMobile = window.innerWidth <= 768;
+  if (!isMobile) return;
+
+  state.panelOpen = !state.panelOpen;
+  const sidebar = document.getElementById('sidebar');
+  const label   = document.getElementById('panelHandleLabel');
+
+  sidebar.classList.toggle('panel-open', state.panelOpen);
+  label.textContent = state.panelOpen ? 'Cerrar ↓' : 'Conductores';
+
+  // Avisar al mapa para que recalcule su tamaño
+  setTimeout(() => map.invalidateSize(), 360);
+}
+
+// Cerrar panel al tocar el mapa (UX móvil)
+document.getElementById('map').addEventListener('click', () => {
+  if (state.panelOpen && window.innerWidth <= 768) togglePanel();
+});
+
+// ══════════════════════════════════════════════════
+// ⑥ MARCADORES
+// ══════════════════════════════════════════════════
+function buildMarkerIcon(status, plate) {
+  const meta  = STATUS_META[status] ?? DEFAULT_META;
+  const color = meta.color;
+  const html  = `
+    <div class="moto-marker">
+      <div class="moto-pin" style="background:${color}22;border-color:${color}88;--pin-color:${color};">
+        <div class="moto-pin-inner">🏍️</div>
+      </div>
+      <div class="moto-label">${plate || '---'}</div>
+    </div>`;
+  return L.divIcon({ html, className: '', iconSize: [60, 52], iconAnchor: [30, 52], popupAnchor: [0, -52] });
+}
+
+function buildPopupContent(d) {
+  const meta = STATUS_META[d.current_status] ?? DEFAULT_META;
+  const time = d.recorded_at
+    ? new Date(d.recorded_at).toLocaleTimeString('es-CO', { hour: '2-digit', minute: '2-digit', second: '2-digit' })
+    : '—';
+  return `
+    <div class="popup-inner">
+      <div class="popup-name">${d.driver_name || 'Conductor'}</div>
+      <div class="popup-plate">${d.vehicle_plate || '—'}</div>
+      <div class="popup-status" style="color:${meta.color}">
+        <div class="popup-dot" style="background:${meta.color}"></div>
+        ${meta.label}
+      </div>
+      <div class="popup-grid">
+        <div>
+          <div class="popup-stat-label">Últ. señal</div>
+          <div class="popup-stat-value">${time}</div>
+        </div>
+        <div>
+          <div class="popup-stat-label">Coordenadas</div>
+          <div class="popup-stat-value" style="font-size:10px">
+            ${Number(d.lat).toFixed(4)}, ${Number(d.lng).toFixed(4)}
+          </div>
+        </div>
+      </div>
+    </div>`;
+}
+
+function upsertMarker(d) {
+  if (!d.lat || !d.lng) return;
+  const latlng = [parseFloat(d.lat), parseFloat(d.lng)];
+  const icon   = buildMarkerIcon(d.current_status, d.vehicle_plate);
+
+  if (state.markers[d.driver_id]) {
+    state.markers[d.driver_id]
+      .setLatLng(latlng)
+      .setIcon(icon)
+      .setPopupContent(buildPopupContent(d));
+  } else {
+    const marker = L.marker(latlng, { icon })
+      .addTo(map)
+      .bindPopup(buildPopupContent(d), { maxWidth: 280, minWidth: 200 });
+
+    marker.on('click', () => {
+      map.flyTo(latlng, Math.max(map.getZoom(), 15), { duration: .8 });
+      selectDriver(d.driver_id);
+      // Cerrar panel en móvil para ver el mapa
+      if (state.panelOpen && window.innerWidth <= 768) togglePanel();
+    });
+    state.markers[d.driver_id] = marker;
+  }
+}
+
+// ══════════════════════════════════════════════════
+// ⑦ RENDER SIDEBAR / PANEL
+// ══════════════════════════════════════════════════
+function renderSidebar() {
+  const list    = document.getElementById('driversList');
+  const drivers = Object.values(state.drivers);
+
+  if (drivers.length === 0) {
+    list.innerHTML = `
+      <div class="empty-state">
+        <div class="empty-icon">🏍️</div>
+        <span>Sin conductores activos</span>
+        <span style="font-size:10px;margin-top:4px;">Los conductores aparecen aquí cuando inician jornada.</span>
+      </div>`;
+    updateCounters([]);
+    return;
+  }
+
+  updateCounters(drivers);
+
+  list.innerHTML = drivers.map((d, i) => {
+    const meta       = STATUS_META[d.current_status] ?? DEFAULT_META;
+    const time       = d.recorded_at
+      ? new Date(d.recorded_at).toLocaleTimeString('es-CO', { hour: '2-digit', minute: '2-digit' })
+      : '—';
+    const isSelected = state.selectedDriver === d.driver_id;
+    const coords     = (d.lat && d.lng)
+      ? `${parseFloat(d.lat).toFixed(4)}, ${parseFloat(d.lng).toFixed(4)}`
+      : 'Sin coordenadas';
+
+    return `
+      <div class="driver-card ${isSelected ? 'selected' : ''}"
+           style="--status-color:${meta.color};animation-delay:${i * 40}ms"
+           onclick="focusDriver('${d.driver_id}')">
+        <div class="driver-card-header">
+          <span class="driver-name">${d.driver_name || 'Conductor'}</span>
+          <span class="driver-plate">${d.vehicle_plate || '—'}</span>
+        </div>
+        <div class="driver-status-row">
+          <div class="driver-status-badge">
+            <div class="driver-status-dot"></div>
+            ${meta.emoji} ${meta.label}
+          </div>
+          <span class="driver-time">${time}</span>
+        </div>
+        <div class="driver-coords">📍 ${coords}</div>
+      </div>`;
+  }).join('');
+}
+
+function updateCounters(drivers) {
+  const active   = drivers.length;
+  const inTrip   = drivers.filter(d => ['inicio_viaje','descargando'].includes(d.current_status)).length;
+  const inBase   = drivers.filter(d => d.current_status === 'llegada_base').length;
+  const totalKm  = drivers.reduce((a, d) => a + (parseFloat(d.total_km) || 0), 0);
+
+  document.getElementById('cntActive').textContent = active;
+  document.getElementById('cntTrips').textContent  = inTrip;
+  document.getElementById('cntBase').textContent   = inBase;
+  document.getElementById('cntKm').textContent     = totalKm.toFixed(1);
+}
+
+function selectDriver(id) {
+  state.selectedDriver = id;
+  renderSidebar();
+}
+
+function focusDriver(id) {
+  selectDriver(id);
+  const d = state.drivers[id];
+  if (!d?.lat || !d?.lng) return;
+  const latlng = [parseFloat(d.lat), parseFloat(d.lng)];
+  map.flyTo(latlng, Math.max(map.getZoom(), 15), { duration: 1 });
+  if (state.markers[id]) setTimeout(() => state.markers[id].openPopup(), 600);
+}
+
+// ══════════════════════════════════════════════════
+// ⑧ QUERY: shifts activos + último evento GPS
+// ══════════════════════════════════════════════════
+async function fetchLiveLocations() {
+  const { data: shiftsData, error: shiftsError } = await sb
+    .from('shifts')
+    .select(`id, driver_id, current_status, total_km, started_at,
+             drivers ( full_name, vehicle_plate )`)
+    .is('ended_at', null);
+
+  if (shiftsError) throw shiftsError;
+  if (!shiftsData || shiftsData.length === 0) return [];
+
+  const shiftIds = shiftsData.map(s => s.id);
+  const { data: eventsData } = await sb
+    .from('state_events')
+    .select('shift_id, driver_id, lat, lng, event_at')
+    .in('shift_id', shiftIds)
+    .not('lat', 'is', null)
+    .order('event_at', { ascending: false });
+
+  const lastEventMap = {};
+  (eventsData || []).forEach(e => {
+    if (!lastEventMap[e.shift_id]) lastEventMap[e.shift_id] = e;
+  });
+
+  return shiftsData.map(s => {
+    const last = lastEventMap[s.id] ?? null;
+    return {
+      driver_id:      s.driver_id,
+      driver_name:    s.drivers?.full_name     ?? 'Conductor',
+      vehicle_plate:  s.drivers?.vehicle_plate ?? '—',
+      current_status: s.current_status,
+      total_km:       s.total_km ?? 0,
+      lat:            last?.lat      ?? null,
+      lng:            last?.lng      ?? null,
+      recorded_at:    last?.event_at ?? s.started_at,
+    };
+  });
+}
+
+// ══════════════════════════════════════════════════
+// ⑨ CICLO PRINCIPAL
+// ══════════════════════════════════════════════════
+async function fetchAndRender() {
+  document.getElementById('loadingBar').classList.add('active');
+  try {
+    const drivers   = await fetchLiveLocations();
+    const prevIds   = new Set(Object.keys(state.drivers));
+    state.drivers   = {};
+    drivers.forEach(d => { state.drivers[d.driver_id] = d; });
+    drivers.forEach(d => {
+      if (!prevIds.has(d.driver_id)) showToast(`🏍️ ${d.driver_name} inició jornada`, d.current_status);
+    });
+    drivers.forEach(d => upsertMarker(d));
+    prevIds.forEach(id => {
+      if (!state.drivers[id] && state.markers[id]) {
+        map.removeLayer(state.markers[id]);
+        delete state.markers[id];
+      }
+    });
+    renderSidebar();
+    updateSyncStatus(true);
+    const now = new Date();
+    document.getElementById('lastUpdate').textContent =
+      'Act. ' + now.toLocaleTimeString('es-CO');
+  } catch (err) {
+    console.error('❌ fetchAndRender:', err.message);
+    updateSyncStatus(false, err.message.slice(0, 30));
+  } finally {
+    document.getElementById('loadingBar').classList.remove('active');
+  }
+}
+
+// ══════════════════════════════════════════════════
+// ⑩ SUPABASE REALTIME
+// ══════════════════════════════════════════════════
+function subscribeRealtime() {
+  sb.channel('dashboard-live')
+    .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'gps_pings' },
+      () => fetchAndRender())
+    .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'state_events' },
+      payload => { fetchAndRender(); notifyStateChange(payload.new); })
+    .subscribe(status => {
+      if (status === 'SUBSCRIBED') updateSyncStatus(true, 'Realtime activo');
+      else if (status === 'CHANNEL_ERROR' || status === 'TIMED_OUT')
+        updateSyncStatus(false, 'Polling activo');
+    });
+}
+
+function notifyStateChange(event) {
+  if (!event) return;
+  const meta   = STATUS_META[event.new_status] ?? DEFAULT_META;
+  const driver = state.drivers[event.driver_id];
+  const name   = driver?.driver_name ?? 'Conductor';
+  showToast(`${meta.emoji} ${name} → ${meta.label}`, event.new_status);
+}
+
+// ══════════════════════════════════════════════════
+// ⑪ HELPERS UI
+// ══════════════════════════════════════════════════
+function updateSyncStatus(ok, msg) {
+  document.getElementById('syncDot').classList.toggle('active', ok);
+  document.getElementById('syncLabel').textContent = msg ?? (ok ? 'En línea' : 'Desconectado');
+}
+
+let toastTimer = null;
+function showToast(message, status) {
+  const toast = document.getElementById('toast');
+  const meta  = STATUS_META[status] ?? DEFAULT_META;
+  toast.innerHTML = `<span class="toast-dot" style="background:${meta.color}"></span>${message}`;
+  toast.classList.add('show');
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => toast.classList.remove('show'), 4000);
+}
+
+function startClock() {
+  const tick = () => {
+    document.getElementById('clock').textContent =
+      new Date().toLocaleTimeString('es-CO', { hour: '2-digit', minute: '2-digit', second: '2-digit' });
+  };
+  tick();
+  setInterval(tick, 1000);
+}
+
+// ══════════════════════════════════════════════════
+// ⑫ ARRANQUE
+// ══════════════════════════════════════════════════
+(async function init() {
+  startClock();
+  await fetchAndRender();
+  subscribeRealtime();
+  setInterval(fetchAndRender, POLL_INTERVAL_MS);
+})();
+</script>
+</body>
+</html>
